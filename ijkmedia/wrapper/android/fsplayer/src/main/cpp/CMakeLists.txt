@@ -137,6 +137,18 @@ if(NOT SMB2_LIB)
     message(FATAL_ERROR "libSMB2 静态库缺失，请使用包含 libsmb2.a 的 FFToolChain Android FFmpeg 预编译包")
 endif()
 
+# ByteVC2（B 站私有编码 bv2C）软解（2026-12-18 能力对齐）：FFmpeg 侧由
+# bytevc2 补丁（apply.py）+ libbyteVC2dec.so 提供解码器；这里把解码库并进
+# 链接组。产物缺失时自动跳过（arm32 / 未打补丁的 FFmpeg 退化为无 bv2C）。
+# 注：libudfread 已由上方 UDFREAD_LIB 链接（上游 1.1.5 起）。
+set(BVC2_LIB ${UNI_DIR}/bytevc2/bytevc2-${ARCH}/lib/libbyteVC2dec.so)
+if(EXISTS "${BVC2_LIB}")
+    list(APPEND EXTRA_BVC2_LIBS "${BVC2_LIB}")
+    message(STATUS "ByteVC2: ${BVC2_LIB}")
+else()
+    message(STATUS "ByteVC2: 未找到 ${BVC2_LIB}，本架构无 bv2C 软解")
+endif()
+
 find_library(z-lib z REQUIRED)
 find_library(log-lib log)
 find_library(android-lib android)
@@ -166,6 +178,7 @@ target_link_libraries(fsplayer
     ${UNIBREAK_LIB}
     ${FONTCONFIG_LIB}
     "${SMB2_LIB}"
+    ${EXTRA_BVC2_LIBS}
     "-Wl,--end-group"
     ${z-lib}
     ${dl-lib}
