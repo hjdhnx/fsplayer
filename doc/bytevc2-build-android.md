@@ -1,6 +1,12 @@
 # Android ByteVC2（bv2C）软解构建说明
 
-> 2026-12-18 · 用于 DsPlayer 的 FS 内核插件（`ext/plugin_fs` 1.0.1）arm64 bv2C 支持。
+> 2026-12-21 · 用于 DsPlayer 的 FS 内核插件（`ext/plugin_fs`）arm64 bv2C 支持。
+>
+> **基线**：上游分支 `1.2.0`（合并提交见下），非 `main`（`main` 仍停在 1.1.5）。
+> 1.2.0 相对 1.1.5 的唯一功能改动是 #116「seek 复用缓冲」：seek 目标落在已缓冲
+> packet 范围内时，裁队列复用而非 `avformat_seek_file` + 清空重读；新增 player
+> 选项 `seek-in-buffer`（默认 1）。改动全部在 `ijkmedia/ijkplayer/`（静态编进
+> `libfsplayer.so`），**合并不等于生效——必须用合并后的源码重编 arm64 so**。
 
 ## 改动清单
 
@@ -55,3 +61,52 @@ arm64 静态库：
 - `FSTrackInfo` 轨道索引仍是「meta 数组位置」而非真实 stream 下标（上游 #114
   修复在 1.1.5 才进）；有章节/外挂字幕时内嵌字幕轨选择可能错位——升级到基于
   1.1.5 的 AAR 并重编 so 后可消解。
+
+## 升级到 1.2.0 的操作记录（2026-12-21）
+
+**上游形态**：`main` 分支仍停在 1.1.5（`022796b0`）；1.2.0 的代码在 **`1.2.0` 分支**
+（`3464f807`），Release 资产挂在 tag `1.2.0-beta-1`（`1f73abf1`，是分支的倒数第二个
+提交，仅差一个 `fix changelog`）。所以「官方仓库代码没提交」是错觉——代码已提交，
+只是没合回 `main`，且 tag 名带 `-beta-1`。
+
+**合并**：
+
+```bash
+cd /e/gitwork/fsplayer
+git remote add upstream https://github.com/debugly/fsplayer   # 首次
+git fetch upstream 1.2.0:refs/remotes/upstream/1.2.0 --tags
+git merge --no-ff upstream/1.2.0
+```
+
+结果：合并提交 `d585fec2`，`Merge made by the 'ort' strategy`，**零冲突**——上游改的
+14 个文件（`ff_ffplay.c` / `ff_packet_list.c/h` / `ff_ffplay_def.h` /
+`ff_ffplay_options.h` / `version.sh` / `FSPlayer.yml` / demo / CHANGELOG / build.gradle）
+与本 fork 改的 9 个（`tools/bytevc2/*`、CMakeLists、`jniLibs/*`、`doc/*`）**零重叠**。
+
+**保真校验**（合并后逐项比对，全部 OK）：
+
+- 上游改过的文件与 `upstream/1.2.0` 逐字一致；
+- 本 fork 的 bytevc2 改与合并前 `889b832e` 逐字一致；
+- `version.sh` / `FSPlayer.yml` 已随上游变为 `1.2.0`。
+
+**重编前置（本机现状）**：
+
+- `FFToolChain` 子模块已 init（钉 `38068d6a`，即上游 1.1.5/1.2.0 所引用版本）；
+- 缺预编静态库：需从 `debugly/MRFFToolChainBuildShell` 的 Release
+  `ffmpeg8-8.1.2-261214153422` 取 `ffmpeg8-android-universal-8.1.2.zip`
+  （另有 `ass.zip` / `yuv.zip` 见 `doc`），解压到
+  `FFToolChain/build/product/android/universal/`；
+- `libbyteVC2dec.so` 用 `tools/bytevc2/libbyteVC2dec.so` 补到
+  `universal/bytevc2/bytevc2-arm64/lib/`；
+- FFmpeg 源需 `ffmpeg-8.1.2.tar.gz` + FFToolChain `patches/ffmpeg-n8.1.2/*`（29 个）
+  + `tools/bytevc2/apply.py` 后再 configure/make 出 7 个 `.a`，替换回
+  `universal/ffmpeg/ffmpeg-arm64/`，然后 cmake 重编 `libfsplayer.so`。
+
+**`libfsplayer.so` 入库位置**：DsPlayer 主仓 `ext/plugin_fs/app/src/main/jniLibs/arm64-v8a/`
+（fork 仓不入 so，只入解码库与补丁源）。重编后需 `git add -f` 覆盖该文件，
+并核对 `llvm-readelf -d` 的 `NEEDED libbyteVC2dec.so` 与 `llvm-nm -D` 的
+`byteVC2dec_*` 未解析符号。
+
+**未做**：本机没有 FFmpeg 8.1.2 源码树与 NL/NDK 配置的完整构建缓存，重编需按上节
+复现步骤重新走一遍（Windows + NDK 29.0.14206865，2026-12-18 已实测通）。本次只完成
+源码合并与推送，**so 未重编，1.2.0 的 seek 复用行为尚未进入 Android 产物**。
