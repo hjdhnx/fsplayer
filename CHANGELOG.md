@@ -1,3 +1,7 @@
+## tag 1.2.0
+
+- feat(player): reuse buffered packets on seek (#116)
+
 ## tag 1.1.5
 
 - fix(Player): correct seek and A/V sync when audio and video stream timestamps are misaligned (#111)
